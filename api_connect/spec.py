@@ -72,10 +72,15 @@ def validate_json_tree(root):
 def load_spec(path: Path) -> dict:
     with path.open("rb") as f:
         data = f.read(MAX_BYTES + 1)
+    return parse_spec(data, path.suffix)
+
+
+def parse_spec(data: bytes, suffix: str) -> dict:
+    """Parse bounded in-memory spec bytes, shared by the CLI and dashboard."""
     if len(data) > MAX_BYTES:
         raise ValueError("Specification exceeds 1 MB")
     try:
-        if path.suffix.lower() in {".yaml", ".yml"}:
+        if suffix.lower() in {".yaml", ".yml"}:
             depth = 0
             for count, event in enumerate(yaml.parse(data, Loader=StrictLoader), 1):
                 if count > MAX_NODES or depth > MAX_DEPTH:
@@ -87,7 +92,7 @@ def load_spec(path: Path) -> dict:
                 elif isinstance(event, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
                     depth -= 1
             result = yaml.load(data, Loader=StrictLoader)
-        elif path.suffix.lower() == ".json":
+        elif suffix.lower() == ".json":
             result = json.loads(data, object_pairs_hook=unique_mapping)
         else:
             raise ValueError("Expected a .json, .yaml or .yml specification")
