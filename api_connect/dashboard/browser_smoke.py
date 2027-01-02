@@ -21,7 +21,7 @@ def main():
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
-    app = create_app(root/"example.yaml", f"http://127.0.0.1:{upstream.server_port}")
+    app = create_app(root/"example.yaml", f"http://127.0.0.1:{upstream.server_port}", password="browser-test-password")
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
@@ -38,6 +38,8 @@ def main():
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.goto(f"http://127.0.0.1:{port}")
+            page.get_by_label("Operator password").fill("browser-test-password")
+            page.get_by_role("button", name="Sign in").click()
             expect(page.locator("#api-title")).to_have_text("Inventory API with reusable components")
             page.get_by_role("checkbox", name="Approve get_product").click()
             expect(page.locator("#approved")).to_have_text("1")
@@ -52,6 +54,13 @@ def main():
             page.locator("#file").set_input_files(root/"integrations/frankfurter/openapi.json")
             expect(page.locator("#total")).to_have_text("9")
             expect(page.locator("#approved")).to_have_text("0")
+            page.get_by_role("button", name="Refresh").click()
+            expect(page.locator("#audit-events")).to_contain_text("import")
+            page.get_by_role("button", name="Sign out").click()
+            expect(page.get_by_role("heading", name="Sign in.")).to_be_visible()
+            page.get_by_label("Operator password").fill("browser-test-password")
+            page.get_by_role("button", name="Sign in").click()
+            expect(page.locator("#total")).to_have_text("9")
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors, errors
