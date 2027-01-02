@@ -2,6 +2,7 @@
 import argparse
 import logging
 import os
+import re
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,26 @@ class QuietDemoHandler(Handler):
     def log_message(self, *args):
         # Do not log query strings or paths.
         pass
+
+
+def render_demo_settings(env):
+    """Explicit managed-platform mode: synthetic data and exact external hosts only."""
+    if env.get("RENDER") != "true":
+        raise ValueError("Managed Render demo requires RENDER=true")
+    hostname=env.get("RENDER_EXTERNAL_HOSTNAME","")
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.onrender\.com",hostname):
+        raise ValueError("Invalid Render external hostname")
+    try:
+        port=int(env.get("PORT","8790"))
+    except ValueError:
+        raise ValueError("Invalid Render PORT") from None
+    if not 1024 <= port <= 65535:
+        raise ValueError("Invalid Render PORT")
+    custom=env.get("API_CONNECT_RENDER_CUSTOM_HOST","")
+    # The only custom host authorized for this particular product demo.
+    if custom not in ("","mcp.psstack.dev"):
+        raise ValueError("Invalid custom demo hostname")
+    return port, (*DEFAULT_HOSTS,hostname,*([custom] if custom else []))
 
 
 def main():
@@ -31,6 +52,14 @@ def main():
     parser.add_argument("--execute-limit",type=int,default=30)
     parser.add_argument("--proxy-from-env",action="store_true")
     args=parser.parse_args()
+    managed=os.getenv("API_CONNECT_RENDER_DEMO") == "true"
+    if managed:
+        if not args.demo or args.host!="0.0.0.0" or not args.behind_tls_proxy:
+            parser.error("Render deployment is allowed only in isolated demo mode")
+        try:
+            args.port,args.allowed_host=render_demo_settings(os.environ)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.host!="127.0.0.1" and not args.behind_tls_proxy:
         parser.error("Non-loopback binding requires --behind-tls-proxy; never expose plaintext HTTP")
     if args.demo and (args.spec or args.base_url or args.allow or args.proxy_from_env):
