@@ -1,4 +1,4 @@
-# PSStack API Connect — v0.3
+# PSStack API Connect — v0.4
 
 Turn selected operations from an existing OpenAPI 3.0/3.1 JSON or YAML specification into discoverable MCP tools without changing the upstream API. This is a local developer preview, not a hosted multi-tenant gateway.
 
@@ -8,7 +8,7 @@ Python 3.12:
 
 ```bash
 pip install -r api_connect/requirements.txt
-python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter
+python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard
 ```
 
 From the repository root, start the independent sample API in one terminal:
@@ -49,6 +49,28 @@ This prints exactly the selected tools (names, method, path, input schemas) and 
 3. Configure the base URL independently of the specification. HTTPS is mandatory except for loopback. The spec's server URLs are ignored.
 4. If the API accepts a bearer token, supply API_CONNECT_BEARER_TOKEN via the MCP client's secret/environment mechanism. Use a scoped read-only token. Never commit it.
 5. Launch the MCP server using the same command with your spec, base URL and operation allowlist.
+
+## Visual dashboard (v0.4)
+
+Use the existing engine from a local browser workspace: import JSON/YAML,
+inspect supported and unsupported operations, approve tools, preview MCP schemas,
+test upstream requests, and copy an MCP client configuration.
+
+Start the synthetic inventory API in terminal 1:
+
+```bash
+python -m api_connect.demo_api
+```
+
+Start the dashboard in terminal 2:
+
+```bash
+python -m api_connect.dashboard --spec api_connect/example.yaml --base-url http://127.0.0.1:8765
+```
+
+Open http://127.0.0.1:8780 in your browser. For Frankfurter or a different
+authorized API, restart with its local spec and explicitly configured base URL.
+Read [the dashboard guide](dashboard/README.md) before use.
 
 ## Real-world integration — Frankfurter (v0.3)
 
