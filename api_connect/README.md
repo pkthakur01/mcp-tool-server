@@ -1,4 +1,4 @@
-# PSStack API Connect — v0.4
+# PSStack API Connect — v0.5
 
 Turn selected operations from an existing OpenAPI 3.0/3.1 JSON or YAML specification into discoverable MCP tools without changing the upstream API. This is a local developer preview, not a hosted multi-tenant gateway.
 
@@ -8,7 +8,7 @@ Python 3.12:
 
 ```bash
 pip install -r api_connect/requirements.txt
-python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard
+python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard api_connect.test_dashboard_security
 ```
 
 From the repository root, start the independent sample API in one terminal:
@@ -50,7 +50,7 @@ This prints exactly the selected tools (names, method, path, input schemas) and 
 4. If the API accepts a bearer token, supply API_CONNECT_BEARER_TOKEN via the MCP client's secret/environment mechanism. Use a scoped read-only token. Never commit it.
 5. Launch the MCP server using the same command with your spec, base URL and operation allowlist.
 
-## Visual dashboard (v0.4)
+## Visual dashboard (v0.5)
 
 Use the existing engine from a local browser workspace: import JSON/YAML,
 inspect supported and unsupported operations, approve tools, preview MCP schemas,
@@ -68,8 +68,13 @@ Start the dashboard in terminal 2:
 python -m api_connect.dashboard --spec api_connect/example.yaml --base-url http://127.0.0.1:8765
 ```
 
-Open http://127.0.0.1:8780 in your browser. For Frankfurter or a different
-authorized API, restart with its local spec and explicitly configured base URL.
+Set a 12+ character local operator password when prompted, or supply it via
+`API_CONNECT_DASHBOARD_PASSWORD`. Open http://127.0.0.1:8780 and sign in.
+The spec, approvals and recent audit events are persisted to SQLite by default.
+Use a separate `--database` path for each upstream; the database rejects target
+changes. The dashboard uses a process-wide execution limit (30/minute by default),
+login throttling and a maximum of four concurrent requests. For Frankfurter or a
+different authorized API, restart with its local spec, target and new database.
 Read [the dashboard guide](dashboard/README.md) before use.
 
 ## Real-world integration — Frankfurter (v0.3)
@@ -95,7 +100,7 @@ The upstream API performs actual authentication and authorization. No LLM API, e
 - Local stdio only; assumes the operator and local spec are trusted. Never offer arbitrary URL/spec onboarding to remote users.
 - GET only; explicit allowlist, no redirects, no tool-controlled host/headers, no automatic proxies from environment (explicit operator opt-in only), request timeout and bounded JSON responses.
 - Supports scalar path/query parameters and simple relative paths; no external refs, recursive schemas, ref siblings, complex serialization, mutations, OAuth flows, automatic security scheme resolution, OpenAPI 2.0 or response schema validation yet. It is not a full OpenAPI validator.
-- A single operator-configured bearer token is shared only with the fixed upstream service. No per-user authorization, secret vault, audit log, rate limit, or public remote transport yet.
+- A single operator-configured bearer token is shared only with the fixed upstream service. The dashboard has local operator authentication, bounded audit and rate limits; the separate stdio MCP process does not inherit these controls. No multi-user authorization, secret vault or public remote transport yet.
 - Upstream output is untrusted data. Clients must not follow instructions contained in results. Use only APIs/data the operator is authorized to expose.
 - The inventory demo is synthetic; Frankfurter is independently maintained and was verified live. This is one integration, not evidence of universal compatibility.
 

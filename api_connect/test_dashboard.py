@@ -10,6 +10,7 @@ from .dashboard.app import create_app
 from .demo_api import Handler
 
 ROOT = Path(__file__).parent
+PASSWORD = "test-only-operator-password"
 
 
 class DashboardTests(unittest.TestCase):
@@ -19,11 +20,12 @@ class DashboardTests(unittest.TestCase):
             self.requests.append(req)
             return httpx.Response(200, json={"id": "P-100", "stock": 18})
         app = create_app(ROOT / "example.yaml", "http://127.0.0.1:8765",
-                         transport=httpx.MockTransport(respond))
+                         transport=httpx.MockTransport(respond), password=PASSWORD)
         self.client = TestClient(app, base_url="http://127.0.0.1")
         page = self.client.get("/")
         token = re.search('name="workspace-token" content="([^"]+)"', page.text)[1]
         self.headers = {"X-Workspace-Token": token}
+        self.assertEqual(self.client.post("/api/login",json={"password":PASSWORD},headers=self.headers).status_code,200)
 
     def post(self, route, data):
         return self.client.post("/api/"+route, json=data, headers=self.headers)
@@ -99,9 +101,10 @@ class DashboardTests(unittest.TestCase):
         thread=threading.Thread(target=upstream.serve_forever,daemon=True)
         thread.start()
         try:
-            client=TestClient(create_app(ROOT/"example.yaml",f"http://127.0.0.1:{upstream.server_port}"),base_url="http://127.0.0.1")
+            client=TestClient(create_app(ROOT/"example.yaml",f"http://127.0.0.1:{upstream.server_port}", password=PASSWORD),base_url="http://127.0.0.1")
             token=re.search('name="workspace-token" content="([^"]+)"',client.get("/").text)[1]
             headers={"X-Workspace-Token":token}
+            self.assertEqual(client.post("/api/login",json={"password":PASSWORD},headers=headers).status_code,200)
             rev=client.post("/api/selection",json={"revision":1,"selected":["get_product"]},headers=headers).json()["revision"]
             response=client.post("/api/execute",json={"revision":rev,"name":"get_product","arguments":{"product_id":"P-100"}},headers=headers)
             self.assertEqual(response.status_code,200)

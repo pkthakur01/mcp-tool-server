@@ -1,4 +1,4 @@
-# PSStack API Connect — developer guide (v0.4)
+# PSStack API Connect — developer guide (v0.5)
 
 ## Problem
 
@@ -56,7 +56,7 @@ The bridge does not interpret natural language. An MCP client/LLM chooses the to
 ```powershell
 git clone https://github.com/pkthakur01/mcp-tool-server.git
 cd mcp-tool-server
-git switch feat/api-connect-v0-4
+git switch feat/api-connect-v0-5
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r api_connect/requirements.txt
@@ -114,3 +114,35 @@ Inventory is synthetic; Frankfurter currency reference data was tested live, as 
 - No public hosting or user-level authorization. A fixed operator-chosen base URL and optional bearer token are used. Never expose this local bridge as a public multi-tenant gateway.
 - Upstream responses are untrusted data, not assistant instructions.
 - Next: production authentication and policy layer, then more independently maintained upstreams and broader safe OpenAPI subsets.
+
+
+## v0.5: persisted and authenticated local workspace
+
+```mermaid
+flowchart TD
+  B[Local browser] --> A[FastAPI middleware]
+  A --> S[Operator password and expiring session]
+  A --> L[Sliding-window limits and CSRF]
+  A --> W[Workspace routes]
+  W --> D[(SQLite: spec, approvals, audit)]
+  W --> E[Approved GET execution]
+  E --> U[Fixed upstream API]
+  E --> D
+  C[Operator environment: bearer token] --> E
+```
+
+The dashboard password is entered at startup (or supplied by environment), not
+stored in SQLite. On successful login a random, HttpOnly, SameSite=Strict
+session cookie is issued; session IDs are hashed in memory and expire after
+eight hours or restart. The existing workspace token and origin checks remain.
+One process uses one fixed target and one SQLite workspace. Successful mutations
+and their audit events share a transaction with a revision compare-and-swap.
+Calls emit start and completion entries with tool ID and elapsed milliseconds,
+not parameters or raw responses. A rate limit and in-flight cap protect the
+dashboard's upstream execution route. The credential never appears in UI/export,
+but operators can see whether a bearer credential was configured.
+
+This is a local security foundation, not production RBAC or a secret vault.
+Sessions and limits reset on restart; the local audit is not tamper-proof.
+The exported stdio MCP server runs independently and does not inherit these
+dashboard controls; production remote MCP and multi-tenancy are future phases.

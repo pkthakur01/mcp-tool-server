@@ -12,9 +12,46 @@ async function api(path, options={}) {
   const response=await fetch(path,{...options,headers});
   let data;
   try { data=await response.json(); } catch { throw Error("Workspace request failed ("+response.status+")"); }
+  if(response.status===401 && path!=="/api/login")showLogin();
   if (!response.ok) throw Error(typeof data.detail==="string"?data.detail:"Workspace request failed");
   return data;
 }
+function showLogin() {
+  ws=null;current=null;
+  $("workspace-view").hidden=true;$("login-view").hidden=false;$("logout").hidden=true;
+  $("password").value="";$("result").textContent="";$("arguments").value="{}";
+  $("config").textContent="";$("schema").textContent="";$("operation-list").replaceChildren();
+  $("audit-events").replaceChildren();$("notice").textContent="";
+}
+async function loadWorkspace() {
+  ws=await api("/api/workspace");
+  $("login-view").hidden=true;$("workspace-view").hidden=false;$("logout").hidden=false;
+  $("login-error").textContent="";
+  if(ws.operations.length)openOperation(0);else repaint();
+  await refreshAudit();
+}
+async function refreshAudit() {
+  try {
+    const data=await api("/api/audit");
+    const rows=data.events.map(event=>{
+      const row=document.createElement("tr");
+      [event.time,event.action,event.outcome,event.tool??"—",event.elapsedMs==null?"—":event.elapsedMs+" ms"].forEach(value=>row.append(text("td",value)));
+      return row;
+    });
+    $("audit-events").replaceChildren(...rows);
+  }catch(e){if(ws)notice(e.message,true);}
+}
+$("login-form").addEventListener("submit",async e=>{
+  e.preventDefault();$("login-button").disabled=true;$("login-error").textContent="";
+  try{await post("/api/login",{password:$("password").value});$("password").value="";await loadWorkspace();}
+  catch(e){$("login-error").textContent=e.message;}
+  finally{$("password").value="";$("login-button").disabled=false;}
+});
+$("logout").addEventListener("click",async()=>{
+  if(busy)return;
+  try{await post("/api/logout",{});showLogin();}catch(e){if(ws)notice(e.message,true);}
+});
+$("refresh-audit").addEventListener("click",refreshAudit);
 function post(path,data) { return api(path,{method:"POST",body:JSON.stringify(data)}); }
 function text(tag,content,className) {
   const e=document.createElement(tag); e.textContent=content;
@@ -34,6 +71,7 @@ function repaint() {
   $("api-title").textContent=ws.title;
   $("api-file").textContent=ws.filename+" · OpenAPI "+ws.openapi;
   $("base-url").textContent=ws.baseUrl;
+  $("credential-status").textContent=ws.credentialConfigured?"Bearer credential configured (server-side)":"No bearer credential configured";
   $("total").textContent=ws.operations.filter(o=>o.supported).length;
   $("approved").textContent=ws.selected.length;
   $("operation-count").textContent=ws.operations.length+" total";
@@ -57,6 +95,7 @@ function repaint() {
     row.append(checkbox,open);list.append(row);
   });
   if(!list.childElementCount)list.append(text("p","No matching operations.","empty"));
+  $("logout").disabled=busy;
   $("import-button").disabled=busy;
   $("select-all").disabled=busy||!ws.operations.some(o=>o.supported);
   $("clear").disabled=busy||!ws.selected.length;
@@ -91,7 +130,7 @@ async function changeSelection(selected) {
   busy=true; repaint();
   try { ws=await post("/api/selection",{revision:ws.revision,selected});notice("Tool selection updated."); }
   catch(e){notice(e.message,true);}
-  finally{busy=false;repaint();}
+  finally{busy=false;if(ws){repaint();await refreshAudit();}}
 }
 $("import-button").addEventListener("click",()=>$("file").click());
 $("file").addEventListener("change",async e=>{
@@ -105,7 +144,7 @@ $("file").addEventListener("change",async e=>{
     current=null;$("search").value="";notice("Specification imported. Approve the operations you want to expose.");
     if(ws.operations.length)openOperation(0);
   }catch(e){notice(e.message,true);}
-  finally{busy=false;e.target.value="";if(ws)repaint();}
+  finally{busy=false;e.target.value="";if(ws){repaint();await refreshAudit();}}
 });
 $("search").addEventListener("input",()=>ws&&repaint());
 $("select-all").addEventListener("click",()=>changeSelection(ws.operations.filter(o=>o.supported).map(o=>o.name)));
@@ -132,7 +171,7 @@ $("execute").addEventListener("click",async()=>{
     if(current===index){$("result").textContent=JSON.stringify(data.result,null,2);$("latency").textContent=data.elapsedMs+" ms";}
     notice("API request completed.");
   }catch(e){if(current===index)$("result").textContent=e.message;notice(e.message,true);}
-  finally{busy=false;repaint();}
+  finally{busy=false;if(ws){repaint();await refreshAudit();}}
 });
 async function copy(value){
   try{await navigator.clipboard.writeText(value);notice("Copied to clipboard.");}
@@ -140,4 +179,4 @@ async function copy(value){
 }
 $("copy-schema").addEventListener("click",()=>copy($("schema").textContent));
 $("copy-config").addEventListener("click",()=>copy($("config").textContent));
-(async()=>{try{ws=await api("/api/workspace");if(ws.operations.length)openOperation(0);else repaint();}catch(e){notice(e.message,true);}})();
+(async()=>{try{await loadWorkspace();}catch(e){showLogin();if(e.message!=="Sign in required")$("login-error").textContent=e.message;}})();
