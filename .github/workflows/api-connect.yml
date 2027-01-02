@@ -11,7 +11,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r api_connect/requirements.txt
-      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard api_connect.test_dashboard_security
+      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard api_connect.test_dashboard_security api_connect.test_remote
   browser-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -22,3 +22,28 @@ jobs:
       - run: pip install -r api_connect/requirements.txt playwright==1.62.0
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: python -m api_connect.dashboard.browser_smoke
+  docker-remote-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r api_connect/requirements.txt
+      - run: docker build -f api_connect/remote/Dockerfile -t psstack-api-connect:ci api_connect
+      - name: Start and test container with native MCP client
+        shell: bash
+        run: |
+          set -euo pipefail
+          export API_CONNECT_MCP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$API_CONNECT_MCP_TOKEN"
+          trap 'docker rm -f psstack-mcp-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name psstack-mcp-ci -p 127.0.0.1:8790:8790 --env API_CONNECT_MCP_TOKEN --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 psstack-api-connect:ci
+          for i in {1..40}; do
+            if curl -fsS http://127.0.0.1:8790/healthz; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8790/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/mcp)" = 401
+          test "$(docker exec psstack-mcp-ci id -u)" = 10001
+          python -m api_connect.remote.client --url http://127.0.0.1:8790/mcp
