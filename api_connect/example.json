@@ -1,0 +1,27 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Example inventory API", "version": "1.0.0"},
+  "paths": {
+    "/products/{product_id}": {
+      "get": {
+        "operationId": "get_product",
+        "summary": "Retrieve product inventory by product ID",
+        "parameters": [
+          {"name": "product_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 32}}
+        ],
+        "responses": {"200": {"description": "Product details"}}
+      }
+    },
+    "/products": {
+      "get": {
+        "operationId": "list_products",
+        "summary": "List products with optional stock filter",
+        "parameters": [
+          {"name": "in_stock", "in": "query", "schema": {"type": "boolean"}}
+        ],
+        "responses": {"200": {"description": "Product list"}}
+      },
+      "post": {"operationId": "create_product", "responses": {"201": {"description": "Created"}}}
+    }
+  }
+}
