@@ -60,6 +60,10 @@ an external interface. The Docker command assumes API_CONNECT_MCP_TOKEN is
 already in your environment. The internal HTTP port is not a TLS endpoint.
 Container health is GET /healthz, which checks service availability only.
 
+## Optional managed hosting
+
+See [RENDER.md](RENDER.md) for a free Render Blueprint and custom-domain verification. No hosting resources are provisioned by the repository itself.
+
 ## Proposed public demonstration: mcp.psstack.dev
 
 Not provisioned, not deployed; this hostname is a suggested target. Requires
