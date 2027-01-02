@@ -1,0 +1,20 @@
+# Optional demo deployment only. Do not apply if your workspace would charge.
+services:
+  - type: web
+    name: psstack-api-connect-demo
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./api_connect/remote/Dockerfile
+    dockerContext: ./api_connect
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: API_CONNECT_RENDER_DEMO
+        value: "true"
+      - key: PORT
+        value: "8790"
+      - key: API_CONNECT_RENDER_CUSTOM_HOST
+        value: mcp.psstack.dev
+      - key: API_CONNECT_MCP_TOKEN
+        sync: false
