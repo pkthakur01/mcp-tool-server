@@ -1,12 +1,14 @@
 """Local, operator-configured read-only OpenAPI-to-MCP bridge."""
 import asyncio
 import json
+import os
+import ssl
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 from mcp import types
 from mcp.server import Server
 
@@ -16,6 +18,7 @@ NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
 PART = re.compile(r"[A-Za-z0-9._~-]+")
 PARAM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_-]*)\}")
 MAX_RESPONSE = 256_000
+FORMATS = FormatChecker(formats=["date"])
 
 
 @dataclass(frozen=True)
@@ -85,8 +88,19 @@ def discover(spec: dict, allowed: set[str]) -> dict[str, Operation]:
                     raise ValueError("Nullable parameter schema unsupported")
             if schema.get("type") not in ("string", "integer", "number", "boolean"):
                 raise ValueError("Only scalar parameter schemas are supported")
+            # OpenAPI example is an annotation, not a validation constraint.
+            # Preserve it in the JSON Schema standard examples array.
+            if "example" in schema:
+                example = schema.pop("example")
+                examples = schema.get("examples", [])
+                if not isinstance(examples, list):
+                    raise ValueError("Expected schema examples array")
+                schema["examples"] = [*examples, example]
+            if isinstance(p.get("description"), str) and "description" not in schema:
+                schema["description"] = p["description"]
             keys = {"type", "enum", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
-                    "minLength", "maxLength", "pattern", "description", "default", "format", "multipleOf"}
+                    "minLength", "maxLength", "pattern", "description", "default", "format",
+                    "multipleOf", "examples", "title", "deprecated"}
             if set(schema) - keys:
                 raise ValueError("Unsupported schema keyword")
             Draft202012Validator.check_schema(schema)
@@ -119,17 +133,26 @@ def validate_base(base: str) -> str:
 
 
 class Bridge:
-    def __init__(self, operations, base_url, token=None, transport=None):
+    def __init__(self, operations, base_url, token=None, transport=None, proxy_from_env=False):
         self.operations = operations
         self.base_url = validate_base(base_url)
         self.token = token
         self.transport = transport
+        self.proxy = None
+        self.verify = True
+        # Explicit opt-in by the local operator, never controlled by tool arguments.
+        if proxy_from_env:
+            env_key = "HTTPS_PROXY" if urlsplit(self.base_url).scheme == "https" else "HTTP_PROXY"
+            self.proxy = os.getenv(env_key)
+            if not self.proxy or urlsplit(self.proxy).scheme not in {"http", "https"}:
+                raise ValueError(f"{env_key} must contain an HTTP(S) proxy URL")
+            self.verify = ssl.create_default_context(cafile=os.getenv("SSL_CERT_FILE") or None)
 
     async def execute(self, name, arguments):
         op = self.operations.get(name)
         if op is None:
             raise ValueError("Operation is not allowlisted")
-        if not Draft202012Validator(op.schema).is_valid(arguments):
+        if not Draft202012Validator(op.schema, format_checker=FORMATS).is_valid(arguments):
             raise ValueError("Invalid tool arguments")
         query = {}
         path = op.path
@@ -148,7 +171,8 @@ class Bridge:
         try:
             async with asyncio.timeout(15):
                 async with httpx.AsyncClient(transport=self.transport, timeout=10,
-                                             follow_redirects=False, trust_env=False) as client:
+                                             follow_redirects=False, trust_env=False,
+                                             proxy=self.proxy, verify=self.verify) as client:
                     async with client.stream("GET", self.base_url + path,
                                              params=query, headers=headers) as response:
                         if not 200 <= response.status_code < 300:

@@ -1,4 +1,4 @@
-# PSStack API Connect — developer guide (v0.2)
+# PSStack API Connect — developer guide (v0.3)
 
 ## Problem
 
@@ -56,16 +56,25 @@ The bridge does not interpret natural language. An MCP client/LLM chooses the to
 ```powershell
 git clone https://github.com/pkthakur01/mcp-tool-server.git
 cd mcp-tool-server
-git switch feat/api-connect-v0-1
+git switch feat/api-connect-v0-3
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r api_connect/requirements.txt
-python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio
+python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter
 python -m api_connect --spec api_connect/example.yaml --allow get_product list_products --preview
 python -m api_connect.demo_api
 ```
 
 The last command launches the synthetic inventory API on loopback. Use the MCP client configuration in the README from a separate terminal/client to connect.
+
+## v0.3: independent upstream integration
+
+Frankfurter's public OpenAPI specification is imported unchanged; nine operation IDs
+are discovered by the same engine. Six operations were exercised from a native MCP
+client against its public HTTP API. Generic improvements preserve OpenAPI example
+annotations and parameter descriptions, validate date formats, and allow operator
+opt-in HTTP(S) proxy routing with TLS verification. See the
+[Frankfurter guide](integrations/frankfurter/README.md) for evidence and commands.
 
 ## Business scenarios to validate
 
@@ -76,7 +85,7 @@ The last command launches the synthetic inventory API on loopback. Use the MCP c
 | E-commerce operations | GET /orders/{order_id} | Check order state |
 | SaaS operations | GET /usage | Retrieve authorized usage data |
 
-Only the synthetic inventory API has been exercised at this stage. The next milestone is an independently maintained API with a real OpenAPI document and a measured integration time.
+Inventory is synthetic; Frankfurter currency reference data was tested live, as documented separately. Other examples are not implemented.
 
 ## Boundaries and next decisions
 
@@ -84,4 +93,4 @@ Only the synthetic inventory API has been exercised at this stage. The next mile
 - Only scalar path and query parameters; no arrays, objects, nullable values, request bodies, complex serialization, recursive schemas, external refs or reference siblings. No automatic OAuth or response-schema validation; schema format annotations are not treated as verified identity/format claims.
 - No public hosting or user-level authorization. A fixed operator-chosen base URL and optional bearer token are used. Never expose this local bridge as a public multi-tenant gateway.
 - Upstream responses are untrusted data, not assistant instructions.
-- Next: independent integration, measured time-to-connect, support for more safe OpenAPI subsets, then administration/policy layer.
+- Next: administration and policy layer, then more independently maintained upstreams and broader safe OpenAPI subsets.

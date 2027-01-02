@@ -1,5 +1,8 @@
 import json
 import unittest
+import os
+import ssl
+from unittest.mock import patch
 from pathlib import Path
 import httpx
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -21,6 +24,25 @@ class DiscoveryTests(unittest.TestCase):
     def test_remote_http_rejected(self):
         with self.assertRaises(ValueError):
             Bridge({}, "http://example.com")
+
+    def test_proxy_disabled_by_default(self):
+        with patch.dict(os.environ, {"HTTPS_PROXY": "http://proxy.example:8080"}):
+            bridge = Bridge({}, "https://example.com")
+            self.assertIsNone(bridge.proxy)
+            self.assertIs(bridge.verify, True)
+
+    def test_operator_proxy_opt_in(self):
+        with patch.dict(os.environ, {"HTTPS_PROXY": "http://proxy.example:8080"}, clear=True):
+            bridge = Bridge({}, "https://example.com", proxy_from_env=True)
+            self.assertEqual(bridge.proxy, "http://proxy.example:8080")
+            self.assertIsInstance(bridge.verify, ssl.SSLContext)
+            self.assertTrue(bridge.verify.check_hostname)
+            self.assertEqual(bridge.verify.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_invalid_proxy_rejected(self):
+        with patch.dict(os.environ, {"HTTPS_PROXY": "socks5://proxy.example:8080"}, clear=True):
+            with self.assertRaises(ValueError):
+                Bridge({}, "https://example.com", proxy_from_env=True)
 
 
 class TestBridge(unittest.IsolatedAsyncioTestCase):

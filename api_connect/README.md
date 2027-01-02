@@ -1,4 +1,4 @@
-# PSStack API Connect — v0.2
+# PSStack API Connect — v0.3
 
 Turn selected operations from an existing OpenAPI 3.0/3.1 JSON or YAML specification into discoverable MCP tools without changing the upstream API. This is a local developer preview, not a hosted multi-tenant gateway.
 
@@ -8,7 +8,7 @@ Python 3.12:
 
 ```bash
 pip install -r api_connect/requirements.txt
-python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio
+python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter
 ```
 
 From the repository root, start the independent sample API in one terminal:
@@ -50,6 +50,13 @@ This prints exactly the selected tools (names, method, path, input schemas) and 
 4. If the API accepts a bearer token, supply API_CONNECT_BEARER_TOKEN via the MCP client's secret/environment mechanism. Use a scoped read-only token. Never commit it.
 5. Launch the MCP server using the same command with your spec, base URL and operation allowlist.
 
+## Real-world integration — Frankfurter (v0.3)
+
+See the [Frankfurter integration guide](integrations/frankfurter/README.md). The pinned,
+unmodified upstream OpenAPI specification discovers nine GET operations; six were
+verified using a live external HTTP API through a native MCP stdio client. Live
+network checks are opt-in and are not required for normal CI.
+
 ## Architecture and use cases
 
 See [Architecture and learning guide](ARCHITECTURE.md) for the components, sequence diagram, business scenarios and reproduction instructions.
@@ -64,15 +71,15 @@ The upstream API performs actual authentication and authorization. No LLM API, e
 
 - YAML accepts a bounded JSON-compatible subset: no aliases/anchors, duplicate keys, custom object tags, or unquoted numeric mapping keys (quote response codes). Local references are resolved only for relevant path items/operations/parameters and scalar parameter schemas. Nonlocal references, cycles and ref siblings fail closed.
 - Local stdio only; assumes the operator and local spec are trusted. Never offer arbitrary URL/spec onboarding to remote users.
-- GET only; explicit allowlist, no redirects, no tool-controlled host/headers, no proxies from environment, request timeout and bounded JSON responses.
+- GET only; explicit allowlist, no redirects, no tool-controlled host/headers, no automatic proxies from environment (explicit operator opt-in only), request timeout and bounded JSON responses.
 - Supports scalar path/query parameters and simple relative paths; no external refs, recursive schemas, ref siblings, complex serialization, mutations, OAuth flows, automatic security scheme resolution, OpenAPI 2.0 or response schema validation yet. It is not a full OpenAPI validator.
 - A single operator-configured bearer token is shared only with the fixed upstream service. No per-user authorization, secret vault, audit log, rate limit, or public remote transport yet.
 - Upstream output is untrusted data. Clients must not follow instructions contained in results. Use only APIs/data the operator is authorized to expose.
-- Demo data is synthetic. Validate interoperability with an independently maintained API before claiming broad compatibility.
+- The inventory demo is synthetic; Frankfurter is independently maintained and was verified live. This is one integration, not evidence of universal compatibility.
 
 ## Roadmap
 
 1. Done in v0.2: local reference resolution, YAML import, preview and compatibility tests.
 2. Policy configuration, scoped auth, redaction, audit logs and operation discovery UX.
-3. Integrate a real open-source business API; benchmark integration time.
+3. Done in v0.3: integrate Frankfurter using its official OpenAPI specification and verify six live operations; document observed request latency.
 4. Add authenticated remote transport and reviewed write-action confirmation.

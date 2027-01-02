@@ -11,4 +11,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r api_connect/requirements.txt
-      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio
+      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter
