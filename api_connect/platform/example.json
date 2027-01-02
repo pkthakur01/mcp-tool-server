@@ -1,0 +1,6 @@
+{
+  "integrations": [
+    {"namespace": "inventory", "spec": "../example.yaml", "base_url": "http://127.0.0.1:8765", "allow": ["get_product", "list_products"]},
+    {"namespace": "warehouse", "spec": "../example.yaml", "base_url": "http://127.0.0.1:8766", "allow": ["get_product"]}
+  ]
+}
