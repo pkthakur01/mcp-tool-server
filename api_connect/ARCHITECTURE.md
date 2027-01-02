@@ -1,4 +1,4 @@
-# PSStack API Connect — developer guide (v0.3)
+# PSStack API Connect — developer guide (v0.4)
 
 ## Problem
 
@@ -56,7 +56,7 @@ The bridge does not interpret natural language. An MCP client/LLM chooses the to
 ```powershell
 git clone https://github.com/pkthakur01/mcp-tool-server.git
 cd mcp-tool-server
-git switch feat/api-connect-v0-3
+git switch feat/api-connect-v0-4
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r api_connect/requirements.txt
@@ -76,6 +76,26 @@ annotations and parameter descriptions, validate date formats, and allow operato
 opt-in HTTP(S) proxy routing with TLS verification. See the
 [Frankfurter guide](integrations/frankfurter/README.md) for evidence and commands.
 
+## v0.4: local visual workspace
+
+```mermaid
+flowchart LR
+  UI[Browser dashboard] -->|local JSON requests + workspace token| W[FastAPI local server]
+  W --> S[Bounded spec loader and operation catalog]
+  W --> A[In-memory approved tool selection]
+  A --> B[Existing API Connect bridge]
+  B <-->|GET only| U[Operator-configured upstream API]
+  A --> E[MCP client configuration export]
+  E -.-> M[Separate native MCP stdio process]
+```
+
+The dashboard itself is not a remote MCP transport. Its test operation calls the
+same bridge directly; the exported config starts a separate native MCP server.
+The app never trusts upstream server URLs declared in uploaded files. A loopback
+listener, Host check, same-origin check and random per-process workspace token
+limit browser access. This remains a single trusted local operator preview, not
+a production authentication or authorization system.
+
 ## Business scenarios to validate
 
 | Example | Existing endpoint (illustrative) | AI outcome |
@@ -93,4 +113,4 @@ Inventory is synthetic; Frankfurter currency reference data was tested live, as 
 - Only scalar path and query parameters; no arrays, objects, nullable values, request bodies, complex serialization, recursive schemas, external refs or reference siblings. No automatic OAuth or response-schema validation; schema format annotations are not treated as verified identity/format claims.
 - No public hosting or user-level authorization. A fixed operator-chosen base URL and optional bearer token are used. Never expose this local bridge as a public multi-tenant gateway.
 - Upstream responses are untrusted data, not assistant instructions.
-- Next: administration and policy layer, then more independently maintained upstreams and broader safe OpenAPI subsets.
+- Next: production authentication and policy layer, then more independently maintained upstreams and broader safe OpenAPI subsets.
