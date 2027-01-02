@@ -9,6 +9,7 @@ from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 from .remote.app import create_app, RemoteBridge, DEFAULT_HOSTS, MAX_BODY
+from .remote.__main__ import render_demo_settings
 from .bridge import discover
 from .spec import load_spec
 
@@ -109,6 +110,23 @@ class RemoteTests(unittest.TestCase):
         for kwargs in ({"client_token":"short"},{"client_token":None},{"allowed_hosts":("*",)},{"upstream_token":TOKEN}):
             with self.assertRaises(ValueError):
                 self.app(**kwargs)
+
+    def test_render_managed_host_and_port_validation(self):
+        env={"RENDER":"true","RENDER_EXTERNAL_HOSTNAME":"psstack-demo-123.onrender.com",
+             "PORT":"8790","API_CONNECT_RENDER_CUSTOM_HOST":"mcp.psstack.dev"}
+        port,hosts=render_demo_settings(env)
+        self.assertEqual(port,8790)
+        self.assertIn("psstack-demo-123.onrender.com",hosts)
+        self.assertIn("mcp.psstack.dev",hosts)
+        with TestClient(self.app(allowed_hosts=hosts),base_url="https://psstack-demo-123.onrender.com") as c:
+            self.assertEqual(c.get("/healthz").status_code,200)
+            self.assertEqual(c.get("/healthz",headers={"Host":"mcp.psstack.dev"}).status_code,200)
+            self.assertEqual(c.get("/healthz",headers={"Host":"wrong.onrender.com"}).status_code,421)
+        for updates in ({"RENDER":"false"},{"RENDER_EXTERNAL_HOSTNAME":"attacker.example"},
+                        {"RENDER_EXTERNAL_HOSTNAME":"*.onrender.com"},{"PORT":"bad"},
+                        {"API_CONNECT_RENDER_CUSTOM_HOST":"attacker.example"}):
+            with self.assertRaises(ValueError):
+                render_demo_settings({**env,**updates})
 
 
 class NativeMCPTests(unittest.IsolatedAsyncioTestCase):
