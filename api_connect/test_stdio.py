@@ -18,7 +18,7 @@ class StdioIntegrationTest(unittest.IsolatedAsyncioTestCase):
             params = StdioServerParameters(
                 command=sys.executable,
                 args=["-m", "api_connect", "--spec",
-                      str(Path(__file__).with_name("example.json").resolve()),
+                      str(Path(__file__).with_name("example.yaml").resolve()),
                       "--base-url", f"http://127.0.0.1:{service.server_port}",
                       "--allow", "get_product", "list_products"],
             )
