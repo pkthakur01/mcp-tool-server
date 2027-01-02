@@ -11,7 +11,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r api_connect/requirements.txt
-      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard
+      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard api_connect.test_dashboard_security
   browser-smoke:
     runs-on: ubuntu-latest
     steps:
