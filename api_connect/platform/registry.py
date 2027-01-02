@@ -10,6 +10,9 @@ from mcp.server import Server
 
 from ..bridge import Bridge, discover, NAME
 from ..spec import load_spec, parse_spec, MAX_BYTES
+from .auth import APIKey, ClientCredentials
+from .resilience import ResilientBridge
+from .mutations import ApprovalBook, WriteExecutor, discover_writes
 
 
 @dataclass(frozen=True)
@@ -22,6 +25,8 @@ class Entry:
 class Registry:
     def __init__(self):
         self.entries={}
+        self.writes={}
+        self.approvals=ApprovalBook()
 
     @property
     def operations(self):
@@ -62,7 +67,7 @@ class Registry:
         return server
 
 
-def load_registry(path: Path, environ=None, transport_factory=None, bridge_factory=Bridge):
+def load_registry(path: Path, environ=None, transport_factory=None, bridge_factory=ResilientBridge):
     env=os.environ if environ is None else environ
     with path.open("rb") as f:
         cfg=parse_spec(f.read(MAX_BYTES+1),".json")
@@ -70,7 +75,7 @@ def load_registry(path: Path, environ=None, transport_factory=None, bridge_facto
         raise ValueError("Expected 1–20 integrations")
     registry=Registry()
     for item in cfg["integrations"]:
-        if not isinstance(item,dict) or not {"namespace","spec","base_url","allow"}<=set(item) or set(item)-{"namespace","spec","base_url","allow","token_env"}:
+        if not isinstance(item,dict) or not {"namespace","spec","base_url","allow"}<=set(item) or set(item)-{"namespace","spec","base_url","allow","token_env","auth","write_allow"}:
             raise ValueError("Invalid integration definition")
         if not isinstance(item["allow"],list) or not item["allow"] or not all(isinstance(x,str) for x in item["allow"]) or len(set(item["allow"]))!=len(item["allow"]):
             raise ValueError("Invalid explicit allowlist")
@@ -80,7 +85,31 @@ def load_registry(path: Path, environ=None, transport_factory=None, bridge_facto
             if not isinstance(key,str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}",key) or not env.get(key):
                 raise ValueError("Missing or invalid integration credential")
             token=env[key]
-        ops=discover(load_spec(path.parent/item["spec"]),set(item["allow"]))
+        auth=None
+        if "auth" in item:
+            if token:raise ValueError("Conflicting credential modes")
+            auth_cfg=item["auth"]
+            if not isinstance(auth_cfg,dict):raise ValueError("Invalid auth definition")
+            def secret(key):
+                name=auth_cfg.get(key)
+                if not isinstance(name,str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}",name) or not env.get(name):raise ValueError("Missing auth environment secret")
+                return env[name]
+            if set(auth_cfg)=={"type","header","key_env"} and auth_cfg["type"]=="api_key":
+                auth=APIKey(auth_cfg["header"],secret("key_env"))
+            elif {"type","endpoint","client_id_env","secret_env"}<=set(auth_cfg) and set(auth_cfg)<={"type","endpoint","client_id_env","secret_env","scope"} and auth_cfg["type"]=="oauth_client_credentials":
+                auth=ClientCredentials(auth_cfg["endpoint"],secret("client_id_env"),secret("secret_env"),auth_cfg.get("scope",""))
+            else:raise ValueError("Unsupported auth configuration")
+        spec=load_spec(path.parent/item["spec"])
+        ops=discover(spec,set(item["allow"]))
         transport=transport_factory(item["namespace"]) if transport_factory else None
-        registry.add(item["namespace"],bridge_factory(ops,item["base_url"],token,transport))
+        registry.add(item["namespace"],bridge_factory(ops,item["base_url"],token,transport,auth=auth))
+        if "write_allow" in item:
+            ids=item["write_allow"]
+            if not isinstance(ids,list) or not ids or not all(isinstance(x,str) for x in ids) or len(set(ids))!=len(ids):raise ValueError("Invalid write allowlist")
+            writes=discover_writes(spec,set(ids))
+            writer=WriteExecutor(writes,item["base_url"],registry.approvals,token,auth,transport)
+            for name in writes:
+                qualified=item["namespace"]+"__"+name
+                if not NAME.fullmatch(qualified) or qualified in registry.entries or qualified in registry.writes:raise ValueError("Duplicate write tool name")
+                registry.writes[qualified]=(writer,name)
     return registry
