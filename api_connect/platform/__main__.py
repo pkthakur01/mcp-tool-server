@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import os
+import secrets
 from pathlib import Path
 
 from mcp.server.stdio import stdio_server
@@ -20,6 +21,7 @@ async def main():
     mode.add_argument("--plan",type=Path)
     mode.add_argument("--question")
     mode.add_argument("--stdio",action="store_true")
+    mode.add_argument("--write",type=Path,help="Explicit reviewed write request JSON")
     args=parser.parse_args()
     registry=load_registry(args.config)
     if args.stdio:
@@ -29,6 +31,19 @@ async def main():
         return
     if args.list:
         print(json.dumps([{"name":name,"description":op.description,"inputSchema":op.schema} for name,op in registry.operations.items()],indent=2))
+        return
+    if args.write:
+        with args.write.open("rb") as f:
+            request=parse_spec(f.read(MAX_PLAN+1),".json")
+        if set(request)!={"tool","payload"} or request["tool"] not in registry.writes:
+            parser.error("Unknown explicitly allowed write tool")
+        writer,name=registry.writes[request["tool"]]
+        op,path,query=writer.validate(name,request["payload"])
+        print(json.dumps({"method":op.method,"target":writer.base_url+path,"query":query,"payload":request["payload"]},indent=2))
+        if input("Type APPROVE to execute this exact write: ")!="APPROVE":return
+        key=secrets.token_urlsafe(24)
+        approval=registry.approvals.approve("local-operator",name,request["payload"],key)
+        print(json.dumps(await writer.execute("local-operator",name,request["payload"],key,approval),indent=2))
         return
     if args.plan:
         with args.plan.open("rb") as f:
