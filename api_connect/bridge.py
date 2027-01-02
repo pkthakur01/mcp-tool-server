@@ -132,11 +132,18 @@ def validate_base(base: str) -> str:
     return base.rstrip("/")
 
 
+class UpstreamError(ValueError):
+    def __init__(self, message, retryable=False):
+        super().__init__(message)
+        self.retryable=retryable
+
+
 class Bridge:
-    def __init__(self, operations, base_url, token=None, transport=None, proxy_from_env=False):
+    def __init__(self, operations, base_url, token=None, transport=None, proxy_from_env=False, auth=None):
         self.operations = operations
         self.base_url = validate_base(base_url)
         self.token = token
+        self.auth = auth
         self.transport = transport
         self.proxy = None
         self.verify = True
@@ -166,7 +173,9 @@ class Bridge:
             else:
                 query[key] = text
         headers = {"Accept": "application/json"}
-        if self.token:
+        if self.auth:
+            headers.update(await self.auth.headers())
+        elif self.token:
             headers["Authorization"] = "Bearer " + self.token
         try:
             async with asyncio.timeout(15):
@@ -176,7 +185,7 @@ class Bridge:
                     async with client.stream("GET", self.base_url + path,
                                              params=query, headers=headers) as response:
                         if not 200 <= response.status_code < 300:
-                            raise ValueError(f"Upstream HTTP {response.status_code}")
+                            raise UpstreamError(f"Upstream HTTP {response.status_code}", response.status_code in {429, 502, 503, 504})
                         if "json" not in response.headers.get("content-type", "").lower():
                             raise ValueError("Upstream returned non-JSON content")
                         data = bytearray()
@@ -185,8 +194,10 @@ class Bridge:
                             if len(data) > MAX_RESPONSE:
                                 raise ValueError("Upstream response exceeds limit")
                         return {"data": json.loads(data)}
-        except (httpx.HTTPError, TimeoutError, json.JSONDecodeError):
-            raise ValueError("Upstream request failed or returned invalid JSON") from None
+        except (httpx.TransportError, TimeoutError):
+            raise UpstreamError("Upstream request failed or returned invalid JSON", True) from None
+        except (httpx.HTTPError, json.JSONDecodeError):
+            raise UpstreamError("Upstream request failed or returned invalid JSON") from None
 
     def server(self):
         server = Server("psstack-api-connect")
