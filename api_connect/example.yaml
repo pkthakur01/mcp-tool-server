@@ -1,0 +1,46 @@
+openapi: 3.0.3
+info:
+  title: Inventory API with reusable components
+  version: "2.0"
+paths:
+  /products/{product_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    get:
+      operationId: get_product
+      summary: Retrieve product inventory by product ID
+      responses:
+        '200':
+          description: Product details
+  /products:
+    get:
+      operationId: list_products
+      summary: List products with optional stock filter
+      parameters:
+        - $ref: '#/components/parameters/StockFilter'
+      responses:
+        '200':
+          description: Product list
+    post:
+      operationId: create_product
+      responses:
+        '201':
+          description: Created
+components:
+  parameters:
+    ProductId:
+      name: product_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ProductCode'
+    StockFilter:
+      name: in_stock
+      in: query
+      schema:
+        type: boolean
+  schemas:
+    ProductCode:
+      type: string
+      minLength: 1
+      maxLength: 32
