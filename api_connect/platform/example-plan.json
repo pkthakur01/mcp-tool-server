@@ -1,0 +1,4 @@
+{"steps": [
+  {"id": "product", "tool": "inventory__get_product", "arguments": {"product_id": "P-100"}},
+  {"id": "warehouse", "tool": "warehouse__get_product", "arguments": {"product_id": {"from": "product", "path": "/data/id"}}, "when": {"value": {"from":"product", "path":"/data/stock"}, "equals":18}}
+]}
