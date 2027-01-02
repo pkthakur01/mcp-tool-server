@@ -40,3 +40,7 @@ On Windows, use the virtual environment's Scripts/python.exe path.
 Resource: knowledge://catalog. Prompt: support_review.
 
 Tests exercise actual MCP client/server communication using the SDK's in-memory transport, including discovery, invoking tools, validation, prompt and resource enumeration. No LLM is needed to run them. Docker can be used with stdin kept open. No authentication or network-exposed MCP transport; no arbitrary filesystem reads, command execution, external actions or credential storage. Tool content is data and a client should not treat it as trusted instructions.
+
+## PSStack API Connect (developer preview)
+
+[API Connect](api_connect/README.md) exposes explicitly selected read-only operations from a local OpenAPI JSON specification as native MCP tools. It includes a separate sample inventory API, validation, a fixed upstream URL, and client/server integration tests.

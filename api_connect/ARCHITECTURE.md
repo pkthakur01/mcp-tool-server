@@ -1,0 +1,87 @@
+# PSStack API Connect — developer guide (v0.2)
+
+## Problem
+
+Existing business applications already expose APIs and enforce their business logic. Custom AI integration commonly requires hand-writing one tool adapter per operation. API Connect generates native MCP tool definitions from an explicitly approved subset of a trusted OpenAPI specification and dispatches validated calls to the existing API. The product is a local developer preview; it is not a multi-tenant gateway or authorization service.
+
+## Component architecture
+
+```mermaid
+flowchart TD
+  A[Existing OpenAPI JSON or YAML] --> B[Bounded spec loader]
+  B --> C[Local JSON Pointer resolver]
+  C --> D[Explicit GET operation allowlist]
+  D --> E[Tool registry and JSON Schema]
+  E --> F[Native MCP stdio server]
+  G[MCP-compatible AI client] <-->|tools/list and tools/call| F
+  F --> H[Argument validation and URL builder]
+  H --> I[HTTPX executor]
+  J[Operator-configured base URL and scoped token] --> I
+  I <-->|HTTPS or loopback HTTP| K[Existing business API]
+  I --> L[Bounded JSON response]
+  L --> F
+```
+
+## Request sequence
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant A as AI/MCP client
+  participant M as API Connect
+  participant B as Existing business API
+  U->>A: How many P-100 keyboards are available?
+  A->>M: tools/list
+  M-->>A: get_product + input schema
+  A->>M: tools/call get_product(product_id=P-100)
+  M->>M: Check allowlist, schema, path parameter
+  M->>B: GET /products/P-100
+  B-->>M: JSON with stock=18
+  M-->>A: Structured result
+  A-->>U: 18 keyboards are in stock (example)
+```
+
+The bridge does not interpret natural language. An MCP client/LLM chooses the tool, but the actual execution is deterministic Python. The example AI wording is illustrative; the native MCP and HTTP path is tested without an LLM.
+
+## What changed in v0.2
+
+- **spec.py:** local .json/.yaml/.yml, bounded input/node/depth, duplicate-key and unsafe YAML rejection; same-document JSON Pointers, escaped keys, reference-chain limits. No external file/network fetching.
+- **bridge.py:** OpenAPI 3.0.x and 3.1.x selection; path item, operation, parameter and scalar schema reference resolution; operation-level parameter overrides; basic OpenAPI 3.0 exclusive-bound conversion. Unsupported schema keywords fail rather than being silently stripped.
+- **__main__.py:** `--preview` prints selected tool schemas without contacting an API. Native stdio remains the execution transport.
+- **example.yaml:** realistic reusable components, not hardcoded MCP definitions.
+- **test_spec.py / test_stdio.py:** compatibility, rejection tests, and live HTTP + native stdio verification with YAML.
+
+## Reproduce on Windows PowerShell
+
+```powershell
+git clone https://github.com/pkthakur01/mcp-tool-server.git
+cd mcp-tool-server
+git switch feat/api-connect-v0-1
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r api_connect/requirements.txt
+python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio
+python -m api_connect --spec api_connect/example.yaml --allow get_product list_products --preview
+python -m api_connect.demo_api
+```
+
+The last command launches the synthetic inventory API on loopback. Use the MCP client configuration in the README from a separate terminal/client to connect.
+
+## Business scenarios to validate
+
+| Example | Existing endpoint (illustrative) | AI outcome |
+|---|---|---|
+| Inventory and purchasing | GET /products/{product_id} | Retrieve stock before ordering |
+| Customer support | GET /tickets/{ticket_id} | Inspect a ticket without switching apps |
+| E-commerce operations | GET /orders/{order_id} | Check order state |
+| SaaS operations | GET /usage | Retrieve authorized usage data |
+
+Only the synthetic inventory API has been exercised at this stage. The next milestone is an independently maintained API with a real OpenAPI document and a measured integration time.
+
+## Boundaries and next decisions
+
+- Only explicitly selected GET operations. GET can still have side effects, so operator review is mandatory. No mutations.
+- Only scalar path and query parameters; no arrays, objects, nullable values, request bodies, complex serialization, recursive schemas, external refs or reference siblings. No automatic OAuth or response-schema validation; schema format annotations are not treated as verified identity/format claims.
+- No public hosting or user-level authorization. A fixed operator-chosen base URL and optional bearer token are used. Never expose this local bridge as a public multi-tenant gateway.
+- Upstream responses are untrusted data, not assistant instructions.
+- Next: independent integration, measured time-to-connect, support for more safe OpenAPI subsets, then administration/policy layer.
