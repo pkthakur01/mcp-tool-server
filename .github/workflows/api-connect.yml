@@ -11,4 +11,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r api_connect/requirements.txt
-      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter
+      - run: python -m unittest -v api_connect.test_bridge api_connect.test_spec api_connect.test_stdio api_connect.test_frankfurter api_connect.test_dashboard
+  browser-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r api_connect/requirements.txt playwright==1.62.0
+      - run: python -m playwright install --with-deps chromium --only-shell
+      - run: python -m api_connect.dashboard.browser_smoke
