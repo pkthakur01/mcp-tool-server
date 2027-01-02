@@ -3,13 +3,14 @@ import asyncio
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 from jsonschema import Draft202012Validator
 from mcp import types
 from mcp.server import Server
+
+from .spec import load_spec, resolve_object
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
 PART = re.compile(r"[A-Za-z0-9._~-]+")
@@ -26,30 +27,24 @@ class Operation:
     locations: dict
 
 
-def load_spec(path: Path) -> dict:
-    # Deliberately no remote imports, YAML aliases, or external reference fetching.
-    with path.open("rb") as f:
-        data = f.read(1_000_001)
-    if len(data) > 1_000_000:
-        raise ValueError("Specification exceeds 1 MB")
-    result = json.loads(data)
-    if not isinstance(result, dict):
-        raise ValueError("Expected a JSON object")
-    return result
-
-
 def discover(spec: dict, allowed: set[str]) -> dict[str, Operation]:
-    if not str(spec.get("openapi", "")).startswith("3."):
-        raise ValueError("Only OpenAPI 3.x JSON is supported")
+    if not re.fullmatch(r"3\.[01]\.[0-9]+", str(spec.get("openapi", ""))):
+        raise ValueError("Only OpenAPI 3.0.x and 3.1.x are supported")
     if not allowed:
         raise ValueError("Explicit operation allowlist required")
     operations = {}
-    for path, item in spec.get("paths", {}).items():
-        if not isinstance(item, dict) or "get" not in item:
+    paths = spec.get("paths", {})
+    if not isinstance(paths, dict):
+        raise ValueError("Expected paths object")
+    for path, item in paths.items():
+        if not isinstance(path, str) or not path.startswith("/"):
             continue
-        op = item["get"]
+        item = resolve_object(spec, item, "Path item")
+        if "get" not in item:
+            continue
+        op = resolve_object(spec, item["get"], "Operation")
         name = op.get("operationId")
-        if name not in allowed:
+        if not isinstance(name, str) or name not in allowed:
             continue
         if not NAME.fullmatch(name) or name in operations:
             raise ValueError("Invalid or duplicate operationId")
@@ -60,14 +55,15 @@ def discover(spec: dict, allowed: set[str]) -> dict[str, Operation]:
                 PART.fullmatch(segment) or PARAM.fullmatch(segment)
             ):
                 raise ValueError("Unsupported path segment")
-        if "$ref" in item or "$ref" in op or "requestBody" in op:
-            raise ValueError("Unsupported operation: references or body")
+        if "requestBody" in op:
+            raise ValueError("Unsupported operation: GET request body")
         props, locations, required = {}, {}, []
         # Operation-level parameters override identical path-level parameters.
         merged = {}
-        for p in [*item.get("parameters", []), *op.get("parameters", [])]:
-            if "$ref" in p or "content" in p:
-                raise ValueError("Referenced/content parameters unsupported")
+        for raw in [*item.get("parameters", []), *op.get("parameters", [])]:
+            p = resolve_object(spec, raw, "Parameter")
+            if "content" in p:
+                raise ValueError("Content parameters unsupported")
             if p.get("style", "simple" if p.get("in") == "path" else "form") != (
                 "simple" if p.get("in") == "path" else "form"
             ):
@@ -76,8 +72,18 @@ def discover(spec: dict, allowed: set[str]) -> dict[str, Operation]:
         for (location, key), p in merged.items():
             if location not in {"path", "query"} or not isinstance(key, str) or not NAME.fullmatch(key) or key in props:
                 raise ValueError("Only unique named path/query parameters are supported")
-            schema = p.get("schema", {})
-            if schema.get("type") not in {"string", "integer", "number", "boolean"}:
+            schema = dict(resolve_object(spec, p.get("schema", {}), "Parameter schema"))
+            if spec["openapi"].startswith("3.0."):
+                for exclusive, bound in (("exclusiveMinimum", "minimum"), ("exclusiveMaximum", "maximum")):
+                    if exclusive in schema:
+                        flag = schema.pop(exclusive)
+                        if type(flag) is not bool or (flag and bound not in schema):
+                            raise ValueError("Invalid OpenAPI 3.0 exclusive bound")
+                        if flag:
+                            schema[exclusive] = schema.pop(bound)
+                if schema.pop("nullable", False) is not False:
+                    raise ValueError("Nullable parameter schema unsupported")
+            if schema.get("type") not in ("string", "integer", "number", "boolean"):
                 raise ValueError("Only scalar parameter schemas are supported")
             keys = {"type", "enum", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
                     "minLength", "maxLength", "pattern", "description", "default", "format", "multipleOf"}
